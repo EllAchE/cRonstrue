@@ -274,27 +274,39 @@ export class ExpressionDescriptor {
   protected getHoursDescription() {
     let expression = this.expressionParts[2];
 
-    const overnightRange = this.getOvernightHoursRange(expression);
+    // Parse expression once - collect range information for both overnight detection and :59 formatting
+    const hasStep = expression.indexOf("/") > -1;
+    const baseExpression = expression.split("/")[0];
+    let hourIndex = 0;
+    const rangeEndValues: { value: string; index: number }[] = [];
+    const parsedRanges: { start: number; end: number }[] = [];
+
+    baseExpression.split(",").forEach((segment) => {
+      const parts = segment.split("-");
+      if (parts.length === 2) {
+        rangeEndValues.push({ value: parts[1], index: hourIndex + 1 });
+        const start = parseInt(parts[0], 10);
+        const end = parseInt(parts[1], 10);
+        if (!Number.isNaN(start) && !Number.isNaN(end)) {
+          parsedRanges.push({ start, end });
+        }
+      } else {
+        const value = parseInt(parts[0], 10);
+        if (!Number.isNaN(value)) {
+          parsedRanges.push({ start: value, end: value });
+        }
+      }
+      hourIndex += parts.length;
+    });
+
+    // Check for overnight range pattern (e.g., "0-5,18-23" spans midnight)
+    const overnightRange = this.detectOvernightRange(hasStep, parsedRanges);
     if (overnightRange) {
       const endMinute = this.expressionParts[1] !== "0" ? "59" : "0";
       const rangeStart = this.formatTime(overnightRange.start.toString(), "0", "");
       const rangeEnd = this.formatTime(overnightRange.end.toString(), endMinute, "");
       return StringUtilities.format(this.i18n.betweenX0AndX1(), rangeStart, rangeEnd);
     }
-
-    // Collect the end values of hour ranges (e.g., "7-19" -> "19") to determine if ":59" should be used instead of ":00" for the last minute of the range.
-    let hourIndex = 0;
-    const rangeEndValues: { value: string; index: number }[] = [];
-    expression
-      .split("/")[0] // Ignore step values (e.g., "7-19/2" -> "7-19")
-      .split(",") // Split multiple ranges or values (e.g., "7-19,20" -> ["7-19", "20"])
-      .forEach((range) => {
-        const rangeParts = range.split("-"); // Split ranges into start and end (e.g., "7-19" -> ["7", "19"])
-        if (rangeParts.length === 2) {
-          rangeEndValues.push({ value: rangeParts[1], index: hourIndex + 1 });
-        }
-        hourIndex += rangeParts.length;
-      });
 
     let evaluationIndex = 0;
     let description = this.getSegmentDescription(
@@ -322,45 +334,25 @@ export class ExpressionDescriptor {
     return description;
   }
 
-  protected getOvernightHoursRange(expression: string): { start: number; end: number } | null {
-    if (!expression || expression === "*" || expression.indexOf("/") > -1 || expression.indexOf(",") === -1) {
+  protected detectOvernightRange(
+    hasStep: boolean,
+    ranges: { start: number; end: number }[]
+  ): { start: number; end: number } | null {
+    if (hasStep || ranges.length < 2) {
       return null;
     }
 
-    const ranges: { start: number; end: number }[] = [];
-
-    for (const segment of expression.split(",")) {
-      if (!segment) {
+    // Validate ranges
+    for (const range of ranges) {
+      if (range.start < 0 || range.end > 23 || range.start > range.end) {
         return null;
-      }
-
-      if (segment.indexOf("-") > -1) {
-        const [startText, endText] = segment.split("-");
-        if (!startText || !endText) {
-          return null;
-        }
-
-        const start = parseInt(startText, 10);
-        const end = parseInt(endText, 10);
-
-        if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || end > 23 || start > end) {
-          return null;
-        }
-
-        ranges.push({ start, end });
-      } else {
-        const value = parseInt(segment, 10);
-        if (Number.isNaN(value) || value < 0 || value > 23) {
-          return null;
-        }
-        ranges.push({ start: value, end: value });
       }
     }
 
-    ranges.sort((a, b) => a.start - b.start);
-
+    // Sort and merge consecutive ranges
+    const sorted = [...ranges].sort((a, b) => a.start - b.start);
     const merged: { start: number; end: number }[] = [];
-    for (const range of ranges) {
+    for (const range of sorted) {
       const last = merged[merged.length - 1];
       if (!last || range.start > last.end + 1) {
         merged.push({ start: range.start, end: range.end });
@@ -369,6 +361,7 @@ export class ExpressionDescriptor {
       }
     }
 
+    // Must merge into exactly 2 ranges: [0-X] and [Y-23]
     if (merged.length !== 2 || merged[0].start !== 0 || merged[1].end !== 23) {
       return null;
     }
