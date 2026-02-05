@@ -323,18 +323,13 @@ export class ExpressionDescriptor {
   }
 
   protected getOvernightHoursRange(expression: string): { start: number; end: number } | null {
-    if (!expression || expression === "*") {
+    if (!expression || expression === "*" || expression.indexOf("/") > -1 || expression.indexOf(",") === -1) {
       return null;
     }
 
-    if (expression.indexOf(",") === -1 || expression.indexOf("/") > -1) {
-      return null;
-    }
+    const ranges: { start: number; end: number }[] = [];
 
-    const segments = expression.split(",");
-    const included: boolean[] = new Array(24).fill(false);
-
-    for (const segment of segments) {
+    for (const segment of expression.split(",")) {
       if (!segment) {
         return null;
       }
@@ -348,72 +343,37 @@ export class ExpressionDescriptor {
         const start = parseInt(startText, 10);
         const end = parseInt(endText, 10);
 
-        if (Number.isNaN(start) || Number.isNaN(end)) {
+        if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || end > 23 || start > end) {
           return null;
         }
 
-        if (start < 0 || end > 23 || start > end) {
-          return null;
-        }
-
-        for (let hour = start; hour <= end; hour++) {
-          included[hour] = true;
-        }
+        ranges.push({ start, end });
       } else {
         const value = parseInt(segment, 10);
         if (Number.isNaN(value) || value < 0 || value > 23) {
           return null;
         }
-        included[value] = true;
+        ranges.push({ start: value, end: value });
       }
     }
 
-    let includedCount = 0;
-    for (let i = 0; i < 24; i++) {
-      if (included[i]) {
-        includedCount++;
+    ranges.sort((a, b) => a.start - b.start);
+
+    const merged: { start: number; end: number }[] = [];
+    for (const range of ranges) {
+      const last = merged[merged.length - 1];
+      if (!last || range.start > last.end + 1) {
+        merged.push({ start: range.start, end: range.end });
+      } else if (range.end > last.end) {
+        last.end = range.end;
       }
     }
 
-    if (includedCount === 0 || includedCount === 24) {
+    if (merged.length !== 2 || merged[0].start !== 0 || merged[1].end !== 23) {
       return null;
     }
 
-    if (!included[23] || !included[0]) {
-      return null;
-    }
-
-    let transitions = 0;
-    for (let i = 0; i < 24; i++) {
-      const prev = included[(i + 23) % 24];
-      const curr = included[i];
-      if (prev !== curr) {
-        transitions++;
-      }
-    }
-
-    if (transitions > 2) {
-      return null;
-    }
-
-    let start: number | null = null;
-    let end: number | null = null;
-    for (let i = 0; i < 24; i++) {
-      const prev = included[(i + 23) % 24];
-      const curr = included[i];
-      if (!prev && curr) {
-        start = i;
-      }
-      if (prev && !curr) {
-        end = (i + 23) % 24;
-      }
-    }
-
-    if (start === null || end === null) {
-      return null;
-    }
-
-    return { start, end };
+    return { start: merged[1].start, end: merged[0].end };
   }
 
   protected getDayOfWeekDescription() {
