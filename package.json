@@ -26,6 +26,20 @@
     "cron schedule"
   ],
   "main": "dist/cronstrue.js",
+  "module": "dist/cronstrue.js",
+  "types": "dist/cronstrue.d.ts",
+  "exports": {
+    ".": {
+      "bun": "./src/cronstrue.ts",
+      "types": "./dist/cronstrue.d.ts",
+      "default": "./dist/cronstrue.js"
+    },
+    "./i18n": {
+      "bun": "./src/cronstrue-i18n.ts",
+      "types": "./dist/cronstrue-i18n.d.ts",
+      "default": "./dist/cronstrue-i18n.js"
+    }
+  },
   "bin": {
     "cronstrue": "bin/cli.js"
   },
@@ -65,7 +79,7 @@
   },
   "scripts": {
     "start": "npm run build",
-    "build": "npx tsc -p ./src --emitDeclarationOnly",
+    "build": "npx tsc -p ./src --emitDeclarationOnly && npx webpack-cli",
     "test": "npx mocha --reporter spec --require ts-node/register \"./test/**/*.ts\"",
     "prepublishOnly": "rm -rf ./dist && ./node_modules/webpack-cli/bin/cli.js && git add -A"
   },
