@@ -274,6 +274,14 @@ export class ExpressionDescriptor {
   protected getHoursDescription() {
     let expression = this.expressionParts[2];
 
+    const overnightRange = this.getOvernightHoursRange(expression);
+    if (overnightRange) {
+      const endMinute = this.expressionParts[1] !== "0" ? "59" : "0";
+      const rangeStart = this.formatTime(overnightRange.start.toString(), "0", "");
+      const rangeEnd = this.formatTime(overnightRange.end.toString(), endMinute, "");
+      return StringUtilities.format(this.i18n.betweenX0AndX1(), rangeStart, rangeEnd);
+    }
+
     // Collect the end values of hour ranges (e.g., "7-19" -> "19") to determine if ":59" should be used instead of ":00" for the last minute of the range.
     let hourIndex = 0;
     const rangeEndValues: { value: string; index: number }[] = [];
@@ -312,6 +320,100 @@ export class ExpressionDescriptor {
     );
 
     return description;
+  }
+
+  protected getOvernightHoursRange(expression: string): { start: number; end: number } | null {
+    if (!expression || expression === "*") {
+      return null;
+    }
+
+    if (expression.indexOf(",") === -1 || expression.indexOf("/") > -1) {
+      return null;
+    }
+
+    const segments = expression.split(",");
+    const included: boolean[] = new Array(24).fill(false);
+
+    for (const segment of segments) {
+      if (!segment) {
+        return null;
+      }
+
+      if (segment.indexOf("-") > -1) {
+        const [startText, endText] = segment.split("-");
+        if (!startText || !endText) {
+          return null;
+        }
+
+        const start = parseInt(startText, 10);
+        const end = parseInt(endText, 10);
+
+        if (Number.isNaN(start) || Number.isNaN(end)) {
+          return null;
+        }
+
+        if (start < 0 || end > 23 || start > end) {
+          return null;
+        }
+
+        for (let hour = start; hour <= end; hour++) {
+          included[hour] = true;
+        }
+      } else {
+        const value = parseInt(segment, 10);
+        if (Number.isNaN(value) || value < 0 || value > 23) {
+          return null;
+        }
+        included[value] = true;
+      }
+    }
+
+    let includedCount = 0;
+    for (let i = 0; i < 24; i++) {
+      if (included[i]) {
+        includedCount++;
+      }
+    }
+
+    if (includedCount === 0 || includedCount === 24) {
+      return null;
+    }
+
+    if (!included[23] || !included[0]) {
+      return null;
+    }
+
+    let transitions = 0;
+    for (let i = 0; i < 24; i++) {
+      const prev = included[(i + 23) % 24];
+      const curr = included[i];
+      if (prev !== curr) {
+        transitions++;
+      }
+    }
+
+    if (transitions > 2) {
+      return null;
+    }
+
+    let start: number | null = null;
+    let end: number | null = null;
+    for (let i = 0; i < 24; i++) {
+      const prev = included[(i + 23) % 24];
+      const curr = included[i];
+      if (!prev && curr) {
+        start = i;
+      }
+      if (prev && !curr) {
+        end = (i + 23) % 24;
+      }
+    }
+
+    if (start === null || end === null) {
+      return null;
+    }
+
+    return { start, end };
   }
 
   protected getDayOfWeekDescription() {
