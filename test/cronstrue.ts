@@ -115,7 +115,7 @@ describe("Cronstrue", function () {
     it("*/4 * 9-23,0-1 * * *", function () {
       assert.equal(
         cronstrue.toString(this.test?.title as string),
-        "Every 4 seconds, every minute, between 09:00 AM and 01:59 AM"
+        "Every 4 seconds, between 09:00 AM and 01:59 AM"
       );
     });
 
